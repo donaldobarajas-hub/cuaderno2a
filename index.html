@@ -774,12 +774,12 @@ function normalizeData(){
     if(!Array.isArray(E.altas)) E.altas = [];
     DATA.estudiantes.forEach(s=>{ if(!E.sexo[s.id]){ const k = String(s.nombre||'').toUpperCase().split(/\s+/).filter(Boolean).join(' '); if(SEXO_INICIAL[k]) E.sexo[s.id] = SEXO_INICIAL[k]; } });
   })();
-  DATA.estudiantes.forEach(s=>{ if(!Array.isArray(s.recados)) s.recados = []; });
   if(!DATA.pagos) DATA.pagos = [];
   if(!DATA.reuniones) DATA.reuniones = [];
   if(!DATA.guardias) DATA.guardias = [];
   if(!DATA.diario_grupal) DATA.diario_grupal = [];
   if(!DATA.dias_inhabiles) DATA.dias_inhabiles = {};
+  if(!Array.isArray(DATA.vacaciones)) DATA.vacaciones = [];
   DATA.trimestres.forEach(t=>{ if(!Array.isArray(t.criterios)) t.criterios = JSON.parse(JSON.stringify(DATA.criterios || [])); });
   DATA.estudiantes.forEach(s=>{ if(!s.pagos) s.pagos = {}; if(!s.justificantes) s.justificantes = {}; if(!s.guardias) s.guardias = {}; if(!s.velocidad_lectora) s.velocidad_lectora = {meses:{},comprension_pct:null}; });
   sortStudentsArray();
@@ -917,10 +917,39 @@ function avgOf(list){
   if(!vals.length) return null;
   return vals.reduce((a,b)=>a+b,0)/vals.length;
 }
-function esInhabil(date){
-  return !!(DATA && DATA.dias_inhabiles && Object.prototype.hasOwnProperty.call(DATA.dias_inhabiles, date));
+function esVacacion(date){
+  return (DATA && Array.isArray(DATA.vacaciones)) ? DATA.vacaciones.find(v=>v.inicio && v.fin && date>=v.inicio && date<=v.fin) : undefined;
 }
-function inhabilMotivo(date){ return esInhabil(date) ? DATA.dias_inhabiles[date] : undefined; }
+function esInhabil(date){
+  if(DATA && DATA.dias_inhabiles && Object.prototype.hasOwnProperty.call(DATA.dias_inhabiles, date)) return true;
+  return !!esVacacion(date);
+}
+function inhabilMotivo(date){
+  if(DATA && DATA.dias_inhabiles && Object.prototype.hasOwnProperty.call(DATA.dias_inhabiles, date)) return DATA.dias_inhabiles[date];
+  const v = esVacacion(date); return v ? ('🏖️ Vacaciones' + (v.motivo ? ': '+v.motivo : '')) : undefined;
+}
+function addVacacion(){
+  const i = document.getElementById('vac-ini').value, f = document.getElementById('vac-fin').value, m = (document.getElementById('vac-mot').value||'').trim();
+  if(!i || !f){ showToast('Elige la fecha de inicio y la de fin'); return; }
+  if(f < i){ showToast('La fecha final no puede ser antes del inicio'); return; }
+  DATA.vacaciones.push({id:uid('vac'), inicio:i, fin:f, motivo:m});
+  DATA.vacaciones.sort((a,b)=>a.inicio<b.inicio?-1:1);
+  persist('Vacaciones agregadas'); render();
+}
+function delVacacion(id){ DATA.vacaciones = DATA.vacaciones.filter(v=>v.id!==id); persist('Periodo eliminado'); render(); }
+function vacRango(v){ return v.inicio===v.fin ? formatDateEs(v.inicio) : `del ${formatDateEs(v.inicio)} al ${formatDateEs(v.fin)}`; }
+function vacDias(v){ return Math.round((Date.parse(v.fin)-Date.parse(v.inicio))/864e5)+1; }
+function vacacionesCard(editable){
+  const L = DATA.vacaciones||[];
+  if(!editable && !L.length) return '';
+  const hoy = todayISO();
+  const rows = L.map(v=>{ const est = v.fin<hoy?'<span class="badge gray">Ya pasó</span>':(v.inicio<=hoy?'<span class="badge green">En curso</span>':'<span class="badge amber">Próximas</span>');
+    return `<div class="xrisk" style="--c:#0B7A99;--bg:#E4F5FA;"><div class="xrh"><b>🏖️ ${escH(v.motivo||'Vacaciones')}</b>${est}<span class="muted" style="font-size:12.5px;">${vacRango(v)} · ${vacDias(v)} día${vacDias(v)===1?'':'s'}</span>${editable?`<button class="btn danger small" onclick="delVacacion('${v.id}')">✕</button>`:''}</div></div>`; }).join('');
+  return `<div class="card" style="border-top:5px solid #0B7A99;"><h3>🏖️ Periodos de vacaciones</h3>
+    ${editable?`<p class="muted" style="font-size:12.5px;margin:2px 0 10px;">En estas fechas no hay clases: no se pasa asistencia, no se cuentan faltas y no se promedia nada. Los papás también las ven.</p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px;"><div class="field" style="margin:0;"><label>Del</label><input type="date" id="vac-ini"></div><div class="field" style="margin:0;"><label>Al</label><input type="date" id="vac-fin"></div><div class="field" style="margin:0;flex:1;min-width:200px;"><label>Motivo</label><input type="text" id="vac-mot" placeholder="Ej. Vacaciones de invierno"></div><button class="btn" onclick="addVacacion()">＋ Agregar</button></div>`:''}
+    ${rows || '<p class="empty-note">Aún no hay periodos de vacaciones.</p>'}</div>`;
+}
 function escH(s){ return (s===undefined||s===null) ? '' : String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 function inhabilesBlock(y,m){
   const list = Object.entries((DATA && DATA.dias_inhabiles) || {}).filter(([d])=>d.slice(0,7)===`${y}-${m}`).sort();
@@ -1176,7 +1205,6 @@ const NAV = [
   ['estadistica','📈','Estadística del grupo'],
   ['boleta','🧾','Boleta del alumno'],
   ['reporte','📑','Reporte de trimestre'],
-  ['mensajes','💌','Mensajes a papás'],
   ['respaldo','💾','Respaldo y Excel'],
   ['calificaciones','📝','Calificaciones'],
   ['asistencia','📅','Asistencia'],
@@ -1192,7 +1220,7 @@ const NAV = [
 const NAV_GROUPS = [
   ['Mi grupo',       ['resumen','alumnos','riesgo','estadistica']],
   ['Reportes',       ['boleta','reporte']],
-  ['Día a día',      ['asistencia','calificaciones','guardias','diario','mensajes']],
+  ['Día a día',      ['asistencia','calificaciones','guardias','diario']],
   ['Seguimiento',    ['lectura','evaluaciones','materiales']],
   ['Administración', ['pagos','reuniones','respaldo','configuracion']],
 ];
@@ -1206,7 +1234,7 @@ const NAV_META = {
   reuniones:['#9333A8','147,51,168','#F4E5F8'], configuracion:['#475569','71,85,105','#E8ECF1'],
   estadistica:['#0E7C86','14,124,134','#DAF1F3'],
   riesgo:['#C42B33','196,43,51','#FBE7E3'], boleta:['#7A4FD1','122,79,209','#EEE7FA'], reporte:['#B45309','180,83,9','#FDEBD3'],
-  mensajes:['#D6336C','214,51,108','#FDE3EC'], respaldo:['#374151','55,65,81','#E5E7EB'],
+  respaldo:['#374151','55,65,81','#E5E7EB'],
 };
 function navButton(k){
   const it = NAV.find(n=>n[0]===k); if(!it) return '';
@@ -1256,7 +1284,6 @@ function teacherSectionContent(){
   if(section==='riesgo') return renderRiesgo();
   if(section==='boleta') return renderBoleta();
   if(section==='reporte') return renderReporte();
-  if(section==='mensajes') return renderMensajes();
   if(section==='respaldo') return renderRespaldo();
   if(section==='calificaciones') return renderCalificacionesGroup();
   if(section==='asistencia') return renderAsistenciaTeacher();
@@ -1772,7 +1799,6 @@ function expedienteView(s){
     ${expSection('🎒','Materiales', renderMaterialesReadonly(s), false, '#2F8F5C')}
     ${expSection('🛡️','Guardias', guard, false, '#2B6F94')}
     ${expSection('🏅','Logros', parentLogros(s), false, '#D98E04')}
-    ${expSection('💌','Mensajes a los papás', parentMensajes(s), false, '#D6336C')}
     ${expSection('🤝','Reuniones del grupo', renderReunionesReadonly(), false, '#9333A8')}`;
   } finally { calTrimestreIdx = keepTri; expMode = keepMode; }
 }
@@ -1954,7 +1980,7 @@ function renderEstadistica(){
 }
 
 // =================== FUNCIONES NUEVAS (riesgo, boleta, reporte, mensajes, logros, respaldo) ===================
-let boletaId = '', repTri = null, msgId = '', xPending = null;
+let boletaId = '', repTri = null, xPending = null;
 function xCap(t){ t=String(t||''); return t.charAt(0).toUpperCase()+t.slice(1); }
 function xLastNivel(rec, key){ rec = rec||{}; for(const m of ['momento4','momento3','momento2','momento1']){ if(rec[m] && rec[m][key]) return {m:m, v:rec[m][key]}; } return null; }
 function xLatestTri(s){ for(let i=DATA.trimestres.length-1;i>=0;i--){ if(triTieneDatos(s,i)) return i; } return null; }
@@ -2083,42 +2109,6 @@ function renderReporte(){
   <div class="card"><h3>🚨 Alumnos que requieren apoyo (promedio menor a 7)</h3>${apoyo.length?`<p>${apoyo.map(s=>escH(s.nombre)+' ('+fmt(studentPromedio(s,ti),1)+')').join(' · ')}</p>`:'<p class="empty-note">Ningún alumno por debajo de 7. 🎉</p>'}</div>`
   : '<div class="card"><p class="empty-note">Este trimestre aún no tiene calificaciones capturadas.</p></div>'}
   ${xSignBlock(false)}`;
-}
-
-// ---------- 4) Mensajes a papás ----------
-function setMsgAlumno(id){ if(id) msgId = id; render(); }
-function addMensaje(){
-  const s = getStudent(msgId); if(!s) return;
-  const t = document.getElementById('msg-texto'), tp = document.getElementById('msg-tipo');
-  const texto = (t.value||'').trim(); if(!texto){ showToast('Escribe el mensaje'); return; }
-  s.recados.push({id:uid('msg'), fecha:todayISO(), tipo:tp.value, texto:texto});
-  persist('Mensaje guardado'); render();
-}
-function delMensaje(sid, mid){ const s = getStudent(sid); if(!s) return; s.recados = s.recados.filter(r=>r.id!==mid); persist('Mensaje eliminado'); render(); }
-const MSG_TIPOS = {felicitacion:['🌟','Felicitación','#1FA463','#E3F5EA'], recomendacion:['📌','Recomendación','#2E86C1','#E2EFF7'], aviso:['⚠️','Aviso','#D98E04','#FFF1CC']};
-function msgCard(s, r, del){
-  const t = MSG_TIPOS[r.tipo] || MSG_TIPOS.aviso;
-  return `<div class="xrisk" style="--c:${t[2]};--bg:${t[3]};"><div class="xrh"><b>${t[0]} ${t[1]}</b><span class="muted" style="font-size:12px;">${escH(formatDateEs(r.fecha))}</span>${del?`<button class="btn danger small" onclick="delMensaje('${s.id}','${r.id}')">✕</button>`:''}</div><div style="white-space:pre-wrap;font-size:14px;margin-top:6px;">${escH(r.texto)}</div></div>`;
-}
-function renderMensajes(){
-  const L = activeStudents(); if(!L.length) return '<p class="empty-note">No hay alumnos.</p>';
-  if(!msgId || !L.find(x=>x.id===msgId)) msgId = L[0].id;
-  const s = getStudent(msgId);
-  const list = s.recados.slice().reverse().map(r=>msgCard(s,r,true)).join('');
-  return `
-  <div class="topline"><div><h1>Mensajes a papás</h1><div class="sub">Escribe felicitaciones, recomendaciones o avisos que solo verá la familia de este alumno en su pestaña “Mensajes”</div></div></div>
-  ${xNavSelect('👤 Alumno', L, msgId, 'setMsgAlumno')}
-  <div class="card"><h3>✏️ Nuevo mensaje para ${escH(s.nombre.split(' ').slice(-1)[0] ? s.nombre : s.nombre)}</h3>
-    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px;"><select id="msg-tipo" class="table-select"><option value="felicitacion">🌟 Felicitación</option><option value="recomendacion">📌 Recomendación</option><option value="aviso">⚠️ Aviso</option></select></div>
-    <textarea id="msg-texto" rows="3" style="width:100%;" placeholder="Escribe el mensaje para la familia…"></textarea>
-    <div style="margin-top:8px;"><button class="btn" onclick="addMensaje()">Guardar mensaje</button></div></div>
-  <div class="card"><h3>💌 Mensajes enviados (${s.recados.length})</h3>${list||'<p class="empty-note">Aún no hay mensajes para este alumno.</p>'}</div>
-  <div class="card"><h3>📋 Resumen del grupo</h3><div class="xchips">${L.map(x=>`<button class="xchip" style="--k:${x.recados.length?'#D6336C':'#B9C4D0'};cursor:pointer;" onclick="setMsgAlumno('${x.id}')">${escH(x.nombre.split(' ').slice(0,2).join(' '))} · ${x.recados.length}</button>`).join('')}</div></div>`;
-}
-function parentMensajes(s){
-  const L = (s.recados||[]).slice().reverse();
-  if(!L.length) return '<div class="empty-note">Aún no hay mensajes del maestro.</div>';
-  return L.map(r=>msgCard(s,r,false)).join('');
 }
 
 // ---------- 5) Logros ----------
@@ -2543,11 +2533,12 @@ function renderAsistenciaTeacher(){
     </div>
   </div>
   ${attMonthlyOpen ? renderAsistenciaMensual(students) : ''}
+  ${vacacionesCard(true)}
   <div class="card">
     <div class="field" style="max-width:220px;"><label>Fecha</label><input type="date" value="${attDate}" onchange="attDate=this.value; render();"></div>
     <div class="field" style="max-width:460px;">
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;"><input type="checkbox" style="width:auto;" ${esInhabil(attDate)?'checked':''} onchange="toggleInhabil(this.checked)"> Marcar este día como inhábil (no hay clases)</label>
-      ${esInhabil(attDate)?`<input type="text" placeholder="Razón (ej. Consejo Técnico Escolar, día festivo, suspensión…)" value="${escH(inhabilMotivo(attDate))}" onchange="setMotivoInhabil(this.value)" style="margin-top:8px;">`:''}
+      ${(esInhabil(attDate)&&!esVacacion(attDate))?`<input type="text" placeholder="Razón (ej. Consejo Técnico Escolar, día festivo, suspensión…)" value="${escH(inhabilMotivo(attDate))}" onchange="setMotivoInhabil(this.value)" style="margin-top:8px;">`:''}
     </div> ${esInhabil(attDate)?'':`<div style="margin:2px 0 12px;"><button class="btn" style="background:#1FA463;" onclick="markAllPresent()">✅ Asistencia a todos</button><span class="muted" style="font-size:12px;margin-left:10px;">Pone A a quienes aún no tienen registro; después marca las faltas.</span></div>`}
     <div class="att-legend">
       <span><span class="att-btn A active" style="width:20px;height:20px;">A</span> Asistencia</span>
@@ -2610,7 +2601,7 @@ function renderAsistenciaMensual(students){
       <span><span class="att-btn F active" style="width:18px;height:18px;">F</span> Falta</span>
       <span><span class="att-btn J active" style="width:18px;height:18px;">J</span> Justificada</span>
       <span><span class="att-btn" style="width:18px;height:18px;">·</span> Sin registrar</span>
-      <span><span class="muted">✕</span> Día inhábil</span>
+      <span><span class="muted">✕</span> Día inhábil o vacaciones</span>
     </div>
     <table>
       <thead><tr><th style="position:sticky;left:0;background:white;min-width:150px;">Alumno</th>${dayNums.map(d=>{ const mi = inhabilMotivo(`${y}-${m}-${String(d).padStart(2,'0')}`); return `<th style="text-align:center;padding:6px 4px;${mi!==undefined?'background:#e5e1f0;':''}" ${mi!==undefined?`title="Día inhábil${mi?': '+escH(mi):''}"`:''}>${d}</th>`; }).join('')}<th>% del mes</th>${DATA.trimestres.map(t=>`<th title="Porcentaje de asistencia en ${esc(t.nombre)}">${t.nombre}</th>`).join('')}<th title="Porcentaje de asistencia en todo el ciclo">% del año</th></tr></thead>
@@ -2808,13 +2799,14 @@ function updateComprension(sid, val){
 }
 
 function toggleInhabil(on){
+  if(esVacacion(attDate)){ showToast('Este día está en un periodo de vacaciones. Quítalo en “Periodos de vacaciones”.'); render(); return; }
   if(!DATA.dias_inhabiles) DATA.dias_inhabiles = {};
   if(on){ if(!esInhabil(attDate)) DATA.dias_inhabiles[attDate] = ''; persist('Día marcado como inhábil'); }
   else { delete DATA.dias_inhabiles[attDate]; persist('Día marcado como hábil'); }
   render();
 }
 function setMotivoInhabil(val){
-  if(!esInhabil(attDate)) return;
+  if(!esInhabil(attDate) || esVacacion(attDate)) return;
   DATA.dias_inhabiles[attDate] = (val||'').trim();
   persist('Razón guardada'); render();
 }
@@ -3575,8 +3567,8 @@ function tryParentLogin(){
 function renderParentReport(){
   window.__lastUpd = `<div class="muted" style="font-size:12px;margin:6px 0 10px;">🕒 Información actualizada el ${esc(fmtSaved(DATA.savedAt))}</div>`;
   const s = getStudent(parentStudentId);
-  const tabs = [['calificaciones','📝 Calificaciones'],['asistencia','📅 Asistencia'],['evaluaciones','🧠 SiSAT · PALEM · PAM'],['lectura','📖 Velocidad lectora'],['materiales','🎒 Materiales'],['pagos','💰 Pagos'],['reuniones','🤝 Reuniones'],['diario','📔 Diario'],['logros','🏅 Logros'],['mensajes','💌 Mensajes'+((s.recados||[]).length?' ('+s.recados.length+')':'')]];
-  if(!['calificaciones','asistencia','evaluaciones','lectura','materiales','pagos','reuniones','diario','logros','mensajes'].includes(section)) section='calificaciones';
+  const tabs = [['calificaciones','📝 Calificaciones'],['asistencia','📅 Asistencia'],['evaluaciones','🧠 SiSAT · PALEM · PAM'],['lectura','📖 Velocidad lectora'],['materiales','🎒 Materiales'],['pagos','💰 Pagos'],['reuniones','🤝 Reuniones'],['diario','📔 Diario'],['logros','🏅 Logros']];
+  if(!['calificaciones','asistencia','evaluaciones','lectura','materiales','pagos','reuniones','diario','logros'].includes(section)) section='calificaciones';
   return `
   <div style="display:flex;justify-content:space-between;align-items:center;">
     <button class="back-link" onclick="view='parent-select'; parentStudentId=null; render();">&larr; Consultar otro alumno</button>
@@ -3608,7 +3600,6 @@ function parentTabContent(s){
   if(section==='reuniones') return renderReunionesReadonly();
   if(section==='diario') return renderDiario(s);
   if(section==='logros') return parentLogros(s);
-  if(section==='mensajes') return parentMensajes(s);
   return '';
 }
 function parentCalificaciones(s){
@@ -3674,7 +3665,7 @@ function parentAsistencia(s){
   const marked = dayNums.filter(d=>s.asistencia[`${y}-${m}-${String(d).padStart(2,'0')}`] && !esInhabil(`${y}-${m}-${String(d).padStart(2,'0')}`));
   const presentes = marked.filter(d=>{ const v=s.asistencia[`${y}-${m}-${String(d).padStart(2,'0')}`]; return v==='A'||v==='J'; }).length;
   const pctMes = marked.length ? Math.round(presentes/marked.length*100) : null;
-  return attendancePanel(s, parentAttMonth) + `
+  return vacacionesCard(false) + attendancePanel(s, parentAttMonth) + `
   <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
     <h3 style="font-size:15px;">Asistencias, faltas y justificantes de ${monthLabel(parentAttMonth)}</h3>
     <input type="month" value="${parentAttMonth}" onchange="parentAttMonth=this.value; render();">
@@ -3684,7 +3675,7 @@ function parentAsistencia(s){
     <span><span class="att-btn F active" style="width:18px;height:18px;">F</span> Falta</span>
     <span><span class="att-btn J active" style="width:18px;height:18px;">J</span> Justificada</span>
     <span><span class="att-btn" style="width:18px;height:18px;">·</span> Sin registrar</span>
-      <span><span class="muted">✕</span> Día inhábil</span>
+      <span><span class="muted">✕</span> Día inhábil o vacaciones</span>
   </div>
   <div style="overflow-x:auto;">
   <table><thead><tr>${dayNums.map(d=>{ const mi = inhabilMotivo(`${y}-${m}-${String(d).padStart(2,'0')}`); return `<th style="text-align:center;padding:6px 4px;${mi!==undefined?'background:#e5e1f0;':''}" ${mi!==undefined?`title="Día inhábil${mi?': '+escH(mi):''}"`:''}>${d}</th>`; }).join('')}</tr></thead>
