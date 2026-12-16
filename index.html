@@ -2675,81 +2675,42 @@ function attDaySummary(){
 }
 
 // =================== BOLETA COMPLETA (imprimible, con colores y explicaciones) ===================
-let bolSec = {cal:true, asis:true, eval:true, lect:true, logros:true, mat:true, pagos:true, reun:false, diario:false};
-function toggleBolSec(k,v){ bolSec[k] = !!v; render(); }
 let bolSkip = false;
-function bolBlock(color, icon, title, intro, body){
-  return `<div class="bol-block" style="--bc:${color};"><div class="bol-h">${icon} ${title}</div><p class="bol-intro">${intro}</p>${body}</div>`;
-}
-function bolOpen(html){ return String(html).replace(/<details class="expl">/g,'<details class="expl" open>'); }
-function bolMonths(s){
-  const set = {}; Object.keys(s.asistencia||{}).forEach(d=>{ if(s.asistencia[d]) set[d.slice(0,7)] = 1; });
-  return Object.keys(set).sort();
-}
-function bolMonthGrid(s, mk){
-  const [y,m] = mk.split('-'), cc = {A:'green',F:'red',J:'amber'};
-  const days = Array.from({length:daysInMonth(mk)},(_,i)=>i+1).filter(d=>!calIsWeekend(`${y}-${m}-${String(d).padStart(2,'0')}`));
-  const key = d=>`${y}-${m}-${String(d).padStart(2,'0')}`;
-  const marked = days.filter(d=>s.asistencia[key(d)] && !esInhabil(key(d)));
-  const pres = marked.filter(d=>s.asistencia[key(d)]==='A'||s.asistencia[key(d)]==='J').length;
-  const pct = marked.length ? Math.round(pres/marked.length*100) : null;
-  const mot = days.filter(d=>s.asistencia[key(d)]==='J' && s.justificantes && s.justificantes[key(d)]);
-  return `<div style="margin:12px 0;"><div style="font-weight:800;margin-bottom:4px;">${escH(monthLabel(mk))} — ${pct===null?'sin registros':pctPill(pct)}</div>
-  <div style="overflow-x:auto;"><table><thead><tr>${days.map(d=>`<th style="text-align:center;padding:4px 3px;${inhabilMotivo(key(d))!==undefined?'background:#e5e1f0;':''}">${d}</th>`).join('')}</tr></thead>
-  <tbody><tr>${days.map(d=>{ const v = s.asistencia[key(d)]; return `<td style="text-align:center;padding:3px;">${inhabilMotivo(key(d))!==undefined?'<span class="muted">✕</span>':(v?`<span class="badge ${cc[v]}" style="padding:2px 6px;">${v}</span>`:'<span class="muted">·</span>')}</td>`; }).join('')}</tr></tbody></table></div>
-  ${mot.length?`<p class="muted" style="font-size:12.5px;margin:6px 0 0;">${mot.map(d=>`<b>${formatDateEs(key(d))}:</b> ${escH(s.justificantes[key(d)])}`).join(' · ')}</p>`:''}</div>`;
-}
-function bolAsistencia(s){
-  const ms = bolMonths(s), last = ms.length ? ms[ms.length-1] : todayISO().slice(0,7);
-  const legend = `<div class="att-legend"><span><span class="att-btn A active" style="width:18px;height:18px;">A</span> Asistió</span><span><span class="att-btn F active" style="width:18px;height:18px;">F</span> Faltó</span><span><span class="att-btn J active" style="width:18px;height:18px;">J</span> Falta justificada</span><span><span class="att-btn" style="width:18px;height:18px;">·</span> Sin registrar</span><span><span class="muted">✕</span> Día sin clases o vacaciones</span></div>`;
-  return vacacionesCard(false) + attendancePanel(s, last) + legend + ms.map(mk=>bolMonthGrid(s,mk)).join('');
-}
 function renderBoleta(){
   const L = activeStudents(); if(!L.length) return '<p class="empty-note">No hay alumnos.</p>';
   if(!boletaId || !L.find(x=>x.id===boletaId)) boletaId = L[0].id;
-  const s = getStudent(boletaId), age = studentAge(s);
-  const keepTri = calTrimestreIdx, keepMode = expMode, keepSkip = bolSkip;
-  const obs = s.boleta_obs || '';
-  const OPT = [['cal','📝 Calificaciones'],['asis','📅 Asistencia'],['eval','🧠 SiSAT · PALEM · PAM'],['lect','📖 Lectura'],['logros','🏅 Logros'],['mat','🎒 Materiales'],['pagos','💰 Pagos'],['reun','🤝 Reuniones'],['diario','📔 Diario del alumno']];
-  let body = '';
-  expMode = true;
-  try {
-    const T = DATA.trimestres;
-    if(bolSec.cal){
-      let first = true, cal = '';
-      T.forEach((t,i)=>{
-        if(!triTieneDatos(s,i)) return;
-        calTrimestreIdx = i; bolSkip = !first;
-        cal += `<div class="bol-tri">📌 ${escH(t.nombre)} · promedio general ${fmt(studentPromedio(s,i),2)}</div>` + bolOpen(parentCalificaciones(s));
-        first = false;
-      });
-      calTrimestreIdx = keepTri; bolSkip = false;
-      body += bolBlock('#2B6F94','📝','Calificaciones','Aquí se ve cómo le fue en cada campo formativo (materias). Cada campo se forma con varios criterios (actividades, tareas, exámenes…) y cada uno vale el porcentaje que se indica. Entre más verde, mejor.', cal || '<div class="empty-note">Aún no hay calificaciones capturadas.</div>');
-    }
-    if(bolSec.asis) body += bolBlock('#7C5CFC','📅','Asistencia','Muestra cuántos días ha asistido. Las faltas justificadas cuentan como asistencia y los días sin clases no se cuentan. Cada cuadrito es un día de clases.', bolOpen(bolAsistencia(s)));
-    if(bolSec.eval) body += bolBlock('#C2255C','🧠','SiSAT · PALEM · PAM','Son evaluaciones de la SEP que se aplican en 4 momentos del ciclo para ver cómo avanza en lectura, escritura y matemáticas. En Cálculo mental se muestran las 10 operaciones con su resultado: ✓ si las resolvió bien, ✗ si no.', bolOpen(parentEvaluaciones(s)));
-    if(bolSec.lect) body += bolBlock('#0B7A99','📖','Velocidad lectora','Cuántas palabras lee en un minuto, mes con mes. Entre más palabras por minuto, mejor lee. La comprensión indica qué tanto entendió lo que leyó.', parentLectura(s));
-    if(bolSec.logros) body += bolBlock('#D98E04','🏅','Logros','Reconocimientos que se ganan con buen trabajo. Los de color están logrados; los grises son metas por alcanzar.', parentLogros(s));
-    if(bolSec.mat) body += bolBlock('#2F8F5C','🎒','Materiales','Lista de materiales que se pidieron para el salón. ✓ significa que ya los entregó.', renderMaterialesReadonly(s));
-    if(bolSec.pagos) body += bolBlock('#1FA463','💰','Pagos','Cuotas y aportaciones del grupo: verde si ya se entregó, rojo si está pendiente.', renderPagosReadonly(s));
-    if(bolSec.reun) body += bolBlock('#9333A8','🤝','Reuniones del grupo','Fechas y temas de las reuniones con padres de familia.', renderReunionesReadonly());
-    if(bolSec.diario) body += bolBlock('#C2570C','📔','Diario del alumno','Anotaciones del maestro sobre su conducta, avisos y acuerdos con la familia.', renderDiario(s));
-  } finally { calTrimestreIdx = keepTri; expMode = keepMode; bolSkip = keepSkip; }
+  const s = getStudent(boletaId), age = studentAge(s), ciclo = asistenciaCiclo(s);
+  const T = DATA.trimestres;
+  const califs = `<table class="estt-table"><thead><tr><th class="estl">Campo formativo</th>${T.map(t=>`<th>${escH(t.nombre)}</th>`).join('')}</tr></thead><tbody>
+    ${DATA.campos.map(c=>`<tr><th class="estl">${escH(c)}</th>${T.map((t,i)=>`<td>${triTieneDatos(s,i)?gradePill(campoFinal(s,c,i),1):'—'}</td>`).join('')}</tr>`).join('')}
+    <tr class="estgrand"><th class="estl">PROMEDIO GENERAL</th>${T.map((t,i)=>`<td>${triTieneDatos(s,i)?gradePill(studentPromedio(s,i),1):'—'}</td>`).join('')}</tr></tbody></table>`;
+  const asis = `<table class="estt-table"><thead><tr><th class="estl">Periodo</th><th>Asistencias</th><th>Justificadas</th><th>Faltas</th><th>% asistencia</th></tr></thead><tbody>
+    ${T.map(t=>{ const a = asistenciaStats(s,t.inicio,t.fin); return `<tr><th class="estl">${escH(t.nombre)}</th><td>${a.total?a.a:'—'}</td><td>${a.total?a.j:'—'}</td><td>${a.total?a.f:'—'}</td><td>${pctPill(a.pct)}</td></tr>`; }).join('')}
+    <tr class="estgrand"><th class="estl">CICLO ESCOLAR</th><td>${ciclo.a}</td><td>${ciclo.j}</td><td>${ciclo.f}</td><td>${pctPill(ciclo.pct)}</td></tr></tbody></table>`;
+  const ev = s.evaluaciones||{}, MS = ['momento1','momento2','momento3','momento4'];
+  const evRow = (lab, rec, fn)=>`<tr><th class="estl">${lab}</th>${MS.map(m=>{ const v = rec && rec[m] ? fn(rec[m]) : ''; return `<td>${v?`<span class="badge ${nivelClass(v)}">${escH(v)}</span>`:'—'}</td>`; }).join('')}</tr>`;
+  const evs = `<table class="estt-table"><thead><tr><th class="estl">Evaluación</th><th>Momento 1</th><th>Momento 2</th><th>Momento 3</th><th>Momento 4</th></tr></thead><tbody>
+    ${evRow('SiSAT Lectura',ev.sisat_lectura,r=>r.nivel)}${evRow('SiSAT Cálculo mental',ev.sisat_calculo,r=>r.nivel)}
+    ${evRow('PALEM (lectura)',ev.palem,r=>r.lectura_nivel)}${evRow('PALEM (escritura)',ev.palem,r=>r.escritura_nivel)}${evRow('PAM',ev.pam,r=>r.nivel_snd)}</tbody></table>`;
+  const vl = s.velocidad_lectora||{meses:{}};
+  const lect = `<table class="estt-table"><thead><tr><th class="estl">Palabras por minuto</th>${Object.keys(vl.meses||{}).map(m=>`<th>${escH(xCap(m.toLowerCase()))}</th>`).join('')}<th>Comprensión</th></tr></thead><tbody><tr><th class="estl">${escH(s.nombre.split(' ')[0])}</th>${Object.values(vl.meses||{}).map(v=>{ const n = v?lecturaNivel(v):null; return `<td>${v?`<span class="badge ${n?n.cls:'gray'}">${v}</span>`:'—'}</td>`; }).join('')}<td>${typeof vl.comprension_pct==='number'?Math.round(vl.comprension_pct*100)+'%':'—'}</td></tr></tbody></table>`;
+  const obs = s.boleta_obs||'';
   return `
-  <div class="topline"><div><h1>Boleta del alumno</h1><div class="sub">Igual que lo que ven los papás en su página, lista para imprimir a color</div></div>${xPrintBtn('Imprimir boleta')}</div>
-  <div class="est-noprint">${xNavSelect('👤 Alumno', L, boletaId, 'setBoleta')}
-    <div class="card" style="padding:12px 16px;"><b style="font-size:14px;">Qué incluir en la boleta:</b><div class="bol-opts">${OPT.map(o=>`<label><input type="checkbox" ${bolSec[o[0]]?'checked':''} onchange="toggleBolSec('${o[0]}',this.checked)"> ${o[1]}</label>`).join('')}</div></div></div>
-  <div class="card esthead" style="border-top-color:#7A4FD1;"><div style="display:flex;align-items:center;gap:14px;justify-content:center;flex-wrap:wrap;">${logoImg(64)}<div style="text-align:center;"><div class="estht" style="margin:0;">BOLETA DE EVALUACIÓN</div><div style="font-size:13px;">${escH(DATA.meta.escuela)} · Ciclo ${escH(DATA.meta.ciclo||'')}</div></div></div>
-    <div class="esthl" style="margin-top:10px;"><span>${ni(s,26)}<b>Alumno:</b> ${escH(s.nombre)}</span><span><b>Grupo:</b> ${escH(DATA.meta.grupo)}</span><span><b>Edad:</b> ${age!==null?age+' años':'—'}</span><span><b>Docente:</b> ${escH(DATA.meta.docente)}</span><span><b>Fecha:</b> ${escH(formatDateEs(todayISO()))}</span></div></div>
-  <div class="bol-block" style="--bc:#7A4FD1;"><div class="bol-h">🎨 Cómo leer esta boleta</div>
-    <div class="bol-key"><span class="gpill green">9 a 10 · Muy bien</span><span class="gpill amber">7 a 8.9 · Bien, puede mejorar</span><span class="gpill red">menos de 7 · Necesita apoyo</span></div>
-    <p class="bol-intro" style="margin-top:10px;">Las calificaciones van del 0 al 10. Si un día faltó (F) ese día no entregó trabajos y vale 0; si la falta fue justificada (J) ese día no se promedia. <b>✓</b> = logrado · <b>✗</b> = aún no logrado.</p></div>
-  ${body}
-  <div class="bol-block" style="--bc:#7A4FD1;"><div class="bol-h">✍️ Observaciones del maestro</div>
+  <div class="topline"><div><h1>Boleta del alumno</h1><div class="sub">Hoja a color lista para imprimir y entregar en la reunión de padres</div></div>${xPrintBtn('Imprimir boleta')}</div>
+  <div class="est-noprint">${xNavSelect('👤 Alumno', L, boletaId, 'setBoleta')}</div>
+  <div class="card esthead" style="border-top-color:#7A4FD1;"><div style="display:flex;align-items:center;gap:14px;justify-content:center;flex-wrap:wrap;">${logoImg(64)}<div style="text-align:center;"><div class="estht" style="margin:0;">BOLETA DE EVALUACIÓN</div><div style="font-size:13px;">${escH(DATA.meta.escuela)} · Ciclo escolar ${escH(DATA.meta.ciclo)}</div></div></div>
+    <div class="esthl" style="margin-top:10px;"><span>${ni(s,26)}<b>Alumno:</b> ${escH(s.nombre)}</span><span><b>Grupo:</b> ${escH(DATA.meta.grupo)}</span><span><b>Edad:</b> ${age!==null?age+' años':'—'}</span><span><b>Docente:</b> ${escH(DATA.meta.docente)}</span></div></div>
+  <div class="card bol-block" style="--bc:#2B6F94;border-left:7px solid #2B6F94;"><h3 style="color:#2B6F94;">📝 Calificaciones por trimestre</h3><div style="overflow-x:auto;">${califs}</div></div>
+  <div class="card bol-block" style="--bc:#7C5CFC;border-left:7px solid #7C5CFC;"><h3 style="color:#7C5CFC;">📅 Asistencia</h3><div style="overflow-x:auto;">${asis}</div></div>
+  <div class="card bol-block" style="--bc:#C2255C;border-left:7px solid #C2255C;"><h3 style="color:#C2255C;">🧠 SiSAT · PALEM · PAM</h3><div style="overflow-x:auto;">${evs}</div></div>
+  <div class="card bol-block" style="--bc:#0B7A99;border-left:7px solid #0B7A99;"><h3 style="color:#0B7A99;">📖 Lectura</h3><div style="overflow-x:auto;">${lect}</div></div>
+  <div class="card bol-block" style="--bc:#D98E04;border-left:7px solid #D98E04;"><h3 style="color:#D98E04;">✍️ Observaciones del maestro</h3>
     <div class="est-noprint"><textarea rows="4" style="width:100%;" placeholder="Escribe aquí las observaciones que saldrán en la boleta…" onchange="setBoletaObs('${s.id}',this.value)">${escH(obs)}</textarea></div>
     <div class="est-onlyprint" style="white-space:pre-wrap;font-size:13px;min-height:50px;">${escH(obs)||'&nbsp;'}</div></div>
+  <div class="bol-key" style="margin:10px 0;">${gradeLegend()}</div>
   ${xSignBlock(true)}`;
 }
+
 
 function renderResumen(){
   if(resumenAlumnoId && getStudent(resumenAlumnoId)) return expedienteView(getStudent(resumenAlumnoId));
